@@ -120,6 +120,23 @@ func TestBreakLineCallback(t *testing.T) {
 	}
 }
 
+// BreakLine must not divide by zero when a pseudo-tty reports a 0x0 window size.
+func TestBreakLineZeroWidth(t *testing.T) {
+	called := false
+	r := &Render{
+		prefix:             "> ",
+		out:                &PosixWriter{},
+		livePrefixCallback: func() (string, bool) { return "", false },
+		col:                0,
+		breakLineCallback:  func(*Document) { called = true },
+	}
+	b := NewBuffer()
+	b.InsertText("select 1;", false, true)
+
+	require.NotPanics(t, func() { r.BreakLine(b, NewLexer()) })
+	require.True(t, called) // confirm that the break line completed, since the callback runs at the end
+}
+
 func TestLinesToTracebackRender(t *testing.T) {
 	scenarios := []struct {
 		previousText     string
@@ -227,6 +244,27 @@ func TestGetCursorEndPosition(t *testing.T) {
 		require.Equal(t, s.expectedCursorEndPos, actualEndPos)
 	}
 
+}
+
+func TestToPos(t *testing.T) {
+	scenarios := []struct {
+		col       uint16
+		cursor    int
+		expectedX int
+		expectedY int
+	}{
+		{col: 5, cursor: 0, expectedX: 0, expectedY: 0}, // origin
+		{col: 5, cursor: 7, expectedX: 2, expectedY: 1}, // wraps
+		{col: 0, cursor: 0, expectedX: 0, expectedY: 0}, // zero width
+		{col: 0, cursor: 7, expectedX: 0, expectedY: 0}, // zero width, offset
+	}
+
+	for _, s := range scenarios {
+		r := &Render{col: s.col}
+		x, y := r.toPos(s.cursor)
+		require.Equal(t, s.expectedX, x)
+		require.Equal(t, s.expectedY, y)
+	}
 }
 
 func TestDiagnosticsDetail(t *testing.T) {
